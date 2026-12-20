@@ -2,6 +2,11 @@
 
 All notable changes to Kiosk Music Assistant Cards, newest first, grouped by minor version.
 
+## 1.14 (1.14.0)
+
+- **Stable Now Playing controls.** Speaker and queue controls, progress, playback and volume keep their positions as track titles wrap. The title, artist and album adjust within their own area.
+- **Marketplace icon.** The integration ships a custom icon in standard and high-resolution sizes.
+
 ## 1.13 (1.13.0)
 
 - **Now Playing speaker selector.** Tap the current speaker or group to choose from the configured players. A manual selection stays active until you choose *Follow playback*, which restores automatic selection in the configured priority order.

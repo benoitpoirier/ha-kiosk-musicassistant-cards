@@ -14,10 +14,7 @@ const NOW_PLAYING_STYLE = `
   --np-acc:#f6b26b; --np-acc2:#e5739b; }
 :host([data-bare]) :is(.actions, .transport, .bottom, .st-chevron) { display:none !important; }
 :host([data-bare]) .status { min-height:36px; }
-:host([data-bare]) .side { justify-content:flex-start; }
-:host([data-bare]) .mid { flex:1; min-height:0; display:grid; grid-template-rows:minmax(0,1fr) auto; gap:0; }
-:host([data-bare]) .meta { align-self:center; }
-:host([data-bare]) .title { -webkit-line-clamp:2; }
+:host([data-bare]) .mid { gap:0; }
 :host([data-bare]) .progress { height:72px; }
 :host([data-bare]) .track { top:16px; height:10px; }
 :host([data-bare]) .thumb { top:21px; width:24px; height:24px; }
@@ -97,9 +94,9 @@ ha-icon { pointer-events:none; }
 .q-more,.pane-empty { padding:12px 14px; font-size:14px; color:rgba(255,255,255,.6); }
 
 /* right: one column as tall as the cover - status on top, controls at the bottom */
-.side { display:flex; flex-direction:column; justify-content:space-between; gap:16px; min-width:0;
+.side { display:flex; flex-direction:column; gap:16px; min-width:0; min-height:0;
   height:var(--cov); max-height:100%; }
-.top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; min-height:44px; }
+.top { display:flex; flex:none; align-items:center; gap:8px; flex-wrap:wrap; min-width:0; min-height:44px; }
 .status { display:inline-flex; align-items:center; gap:9px; min-height:44px; max-width:100%; padding:0 14px 0 12px;
   border-radius:999px; background:rgba(255,255,255,.1); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
   font-size:13px; font-weight:700; white-space:nowrap; overflow:hidden; }
@@ -206,15 +203,24 @@ ha-icon { pointer-events:none; }
   .player-option-detail { font-size:14px; }
   .player-option-check { right:12px; top:16px; --mdc-icon-size:22px; }
 }
-.mid { display:flex; flex-direction:column; gap:clamp(10px,1.6cqw,20px); min-width:0; }
-.meta { display:flex; flex-direction:column; min-width:0; }
-.title { font-size:var(--np-title,54px); font-weight:800; letter-spacing:-.03em; line-height:1.2;
+.mid { display:flex; flex:1; flex-direction:column; gap:clamp(10px,1.6cqw,20px); min-width:0; min-height:0; }
+.meta { display:flex; flex-direction:column; justify-content:center; min-width:0; min-height:0;
+  --title-size:var(--np-title,54px); --artist-size:var(--np-artist,29px); --album-size:var(--np-album,21px); }
+.title { font-size:var(--title-size); font-weight:800; letter-spacing:-.03em; line-height:1.2;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.artist { margin-top:8px; font-size:var(--np-artist,29px); font-weight:650; color:rgba(255,255,255,.9);
+.artist { margin-top:8px; font-size:var(--artist-size); line-height:1.2; font-weight:650; color:rgba(255,255,255,.9);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.album { margin-top:2px; font-size:var(--np-album,21px); color:rgba(255,255,255,.58);
+.album { margin-top:2px; font-size:var(--album-size); line-height:1.2; color:rgba(255,255,255,.58);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.progress { position:relative; display:block; width:100%; height:46px; }
+.meta > div { flex:none; }
+/* Keep the metadata between the fixed controls, sized for up to two title lines. */
+@container np (width > 760px) {
+  .meta { flex:1; container-type:size; }
+  .title { font-size:min(var(--title-size),26.5cqh); }
+  .artist { font-size:min(var(--artist-size),14.5cqh); margin-top:min(8px,3cqh); }
+  .album { font-size:min(var(--album-size),10.5cqh); margin-top:min(2px,1cqh); }
+}
+.progress { position:relative; display:block; flex:none; width:100%; height:46px; }
 .progress:active { transform:none; }
 .progress[hidden] { display:none; }
 .track { position:absolute; top:14px; left:0; right:0; height:6px; overflow:hidden; border-radius:99px;
@@ -225,7 +231,7 @@ ha-icon { pointer-events:none; }
   transform:translate(-50%,-50%); box-shadow:0 0 0 5px rgba(255,255,255,.14),0 2px 8px rgba(0,0,0,.4); }
 .times { position:absolute; top:28px; left:0; right:0; display:flex; justify-content:space-between;
   font-size:12.5px; font-weight:650; color:rgba(255,255,255,.62); font-variant-numeric:tabular-nums; }
-.transport { display:flex; align-items:center; justify-content:space-between; width:100%; padding:0 2px; }
+.transport { display:flex; flex:none; align-items:center; justify-content:space-between; width:100%; padding:0 2px; }
 .btn { position:relative; display:grid; place-items:center; flex:none; border-radius:50%; color:rgba(255,255,255,.92); }
 .btn.sm { width:52px; height:52px; color:rgba(255,255,255,.62); }
 .btn.sm ha-icon { --mdc-icon-size:24px; }
@@ -237,7 +243,7 @@ ha-icon { pointer-events:none; }
   box-shadow:0 18px 40px -10px rgba(0,0,0,.55),0 0 0 8px rgba(255,255,255,.08); }
 .btn.play ha-icon { --mdc-icon-size:46px; }
 /* volume: the whole bottom bar, as wide as the column */
-.bottom { display:flex; align-items:center; min-height:64px; padding:8px 10px; border-radius:999px;
+.bottom { display:flex; flex:none; align-items:center; min-height:64px; padding:8px 10px; border-radius:999px;
   background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);
   -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px); }
 .bottom[hidden] { display:none; }
@@ -267,7 +273,8 @@ ha-icon { pointer-events:none; }
     gap:22px; padding:24px 20px 24px; }
   .side { width:100%; height:auto; gap:18px; }
   .top { justify-content:center; }
-  .meta { align-items:center; text-align:center; }
+  .meta { align-items:center; text-align:center;
+    min-height:calc(2.4 * var(--title-size) + 1.2 * var(--artist-size) + 1.2 * var(--album-size) + 10px); }
   .btn.sm { width:46px; height:46px; }
 }
 /* portrait phone */
@@ -276,9 +283,8 @@ ha-icon { pointer-events:none; }
   .cover-area:has(.pane) { width:100%; aspect-ratio:auto; height:min(64vh,460px); }
   .top { gap:8px; }
   .actions { margin-left:0; }
-  .title { font-size:min(var(--np-title,54px),9cqw); }
-  .artist { font-size:min(var(--np-artist,29px),5.4cqw); }
-  .album { font-size:min(var(--np-album,21px),4.4cqw); }
+  .meta { --title-size:min(var(--np-title,54px),9cqw); --artist-size:min(var(--np-artist,29px),5.4cqw);
+    --album-size:min(var(--np-album,21px),4.4cqw); }
   .btn.md { width:52px; height:52px; }
   .btn.play { width:76px; height:76px; }
   .volume-row .btn { width:42px; height:42px; }

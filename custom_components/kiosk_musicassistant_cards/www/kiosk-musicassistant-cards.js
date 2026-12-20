@@ -1,6 +1,6 @@
 // Entry point. Home Assistant loads this resource as a JavaScript module.
 // Sub-modules are imported with the same ?v= query so a new version never reuses cached files.
-const VERSION = '1.13.0';
+const VERSION = '1.14.0';
 const Q = new URL(import.meta.url).search || `?v=${VERSION}`;
 const DOCS = 'https://github.com/benoitpoirier/ha-kiosk-musicassistant-cards';
 
