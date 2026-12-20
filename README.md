@@ -214,7 +214,7 @@ links:
 | `before.unjoin` *(legacy YAML)* | Still honoured. The visual editor converts it to `solo` when its player is the zone player. |
 | `before.join.leader` / `before.join.members` *(legacy YAML)* | Still honoured. The visual editor converts it to `group_with` when the leader is the zone player. |
 
-Use MA player names (`ma_player`) whenever possible. The MA name is the Home Assistant device name created by Music Assistant, not the editable HA `friendly_name`; both the HA `entity_id` and MA `player_id` can change when MA recreates a player. Names are matched case- and accent-insensitively and resolved to the current HA entity id on every state update. A live legacy `entity` id is used as-is; a stale one is matched by the MA name found in its HA device name or entity id. If several available MA players share a name, the first is used and the editors show an info message. The order of `zones` is priority: when the browser opens, it selects the first playing zone. The order of now-playing `players` is priority too: the card shows the first playing player, and a manual choice remains selected until the set of playing players changes. `group_with` and `before.turn_off` also accept MA names. A player synced to a group is followed through its group leader.
+Use MA player names (`ma_player`) whenever possible. The MA name is the Home Assistant device name created by Music Assistant, not the editable HA `friendly_name`; both the HA `entity_id` and MA `player_id` can change when MA recreates a player. Names are matched case- and accent-insensitively and resolved to the current HA entity id on every state update. A live legacy `entity` id is used as-is; a stale one is matched by the MA name found in its HA device name or entity id. If several available MA players share a name, the first is used and the editors show an info message. The order of `zones` is priority: when the browser opens, it selects the first playing zone. The order of now-playing `players` is priority in automatic mode. `group_with` and `before.turn_off` also accept MA names. A player synced to a group is followed through its group leader.
 The visual editors also let you reorder: drag the player chips in the now-playing editor, or use Move up / Move down on browser zones.
 
 ### `music_sources` (Music Assistant users)
@@ -290,7 +290,7 @@ favorite_accounts:
 | `height` | `560` | Card height in pixels (420 to 780). `0` (or `auto`) = Auto: fill the remaining screen height below the card, e.g. a full-screen panel view on a kiosk. The legacy `fill: true` still works. |
 | `fill_margin` | `8` | Bottom margin in pixels in Auto height. |
 | `language` | HA language | `en`, `fr` or `nl`. |
-| `players` | all Music Assistant players | Players to follow (same items as the browser card `zones`, which is also accepted). The visual editor saves the MA name as `ma_player`. The order is priority: the card shows the first player that is playing. A player picked by hand stays selected until the set of playing players changes. |
+| `players` | all Music Assistant players | Players to follow (same items as the browser card `zones`, which is also accepted). The visual editor saves the MA name as `ma_player`. In automatic mode, the card shows the first player that is playing. |
 | `volume_step` | `1` | Volume button step (%). The -/+ buttons repeat while held. |
 | `theme` | `sunset` | Accent colours, same names as the browser card `theme`. |
 | `autofill_similar` | `true` | When the track that plays is the last one of the queue, queue 10 similar tracks. |
@@ -303,6 +303,8 @@ favorite_accounts:
 | `title_size_no_buttons` / `artist_size_no_buttons` / `album_size_no_buttons` | `100` / `50` / `36` | Text sizes in px while the buttons are hidden (`show_buttons: false` or the *Hide player buttons* switch is on). |
 | `username` | none | Music Assistant user used to look up similar tracks. Overrides `follow_source`. |
 | `favorite_accounts` | none | Maps a provider instance id to a SpotifyPlus `media_player` to show a favourite (heart) button for the current track. |
+
+Tap the current speaker pill to open the speaker selector. **Single** selects one configured speaker or existing group immediately. **Grouped** lets you select two or more compatible configured speakers and tap **Done** to apply a temporary Music Assistant sync group. The current group opens with its members checked, and tapping outside the selector cancels the draft. Switching to Single and choosing a speaker dissolves the temporary group being controlled. Tap **Follow playback** to return to automatic selection in the configured priority order.
 
 Synchronised lyrics are shown only when Music Assistant provides time-stamped (LRC) lyrics for the current track.
 
