@@ -1,22 +1,48 @@
 // Entry point. Home Assistant loads this resource as a JavaScript module.
 // Sub-modules are imported with the same ?v= query so a new version never reuses cached files.
-const VERSION = '1.12.2';
-const Q = `?v=${VERSION}`;
-const { MusicAssistantTouchCard } = await import(`./modules/browser-card.js${Q}`);
-const { MusicAssistantTouchCardEditor } = await import(`./modules/card-editor.js${Q}`);
-const { KioskNowPlayingCard, KioskNowPlayingEditor } = await import(`./modules/now-playing-card.js${Q}`);
-
+const VERSION = '1.14.0';
+const Q = new URL(import.meta.url).search || `?v=${VERSION}`;
 const DOCS = 'https://github.com/benoitpoirier/ha-kiosk-musicassistant-cards';
 
-const elements = [
-  ['kiosk-musicassistant-card-editor', MusicAssistantTouchCardEditor],
-  ['kiosk-musicassistant-card', MusicAssistantTouchCard],
-  ['kiosk-musicassistant-now-playing', KioskNowPlayingCard],
-  ['kiosk-musicassistant-now-playing-editor', KioskNowPlayingEditor],
-];
-for (const [tag, element] of elements) {
-  if (!customElements.get(tag)) customElements.define(tag, element);
+const elements = new Map();
+function registerElements() {
+  const registry = window.customElements;
+  for (const [tag, element] of elements) {
+    if (registry.get(tag)) continue;
+    try {
+      registry.define(tag, element);
+    } catch (error) {
+      console.error(`Kiosk Music Assistant Cards: could not register ${tag}`, error);
+    }
+  }
 }
+
+// Some Home Assistant versions replace the global custom element registry
+// during startup. Register again once the frontend is ready if a definition
+// was lost during that replacement (home-assistant/frontend#53890).
+window.customElements.whenDefined('home-assistant').then(registerElements);
+setTimeout(registerElements, 5000);
+
+// Start all module loads together and register each card as soon as its own
+// code arrives. A failed or slow browser-card import must not block Now Playing.
+async function loadElements(file, tags) {
+  try {
+    const module = await import(`./modules/${file}${Q}`);
+    for (const [tag, name] of Object.entries(tags)) elements.set(tag, module[name]);
+    registerElements();
+  } catch (error) {
+    console.error(`Kiosk Music Assistant Cards: could not load ${file}`, error);
+  }
+}
+
+await Promise.all([
+  loadElements('now-playing-card.js', {
+    'kiosk-musicassistant-now-playing': 'KioskNowPlayingCard',
+    'kiosk-musicassistant-now-playing-editor': 'KioskNowPlayingEditor',
+  }),
+  loadElements('browser-card.js', { 'kiosk-musicassistant-card': 'MusicAssistantTouchCard' }),
+  loadElements('card-editor.js', { 'kiosk-musicassistant-card-editor': 'MusicAssistantTouchCardEditor' }),
+]);
 
 const customCards = Array.isArray(window.customCards)
   ? window.customCards
@@ -38,7 +64,7 @@ const cards = [
   },
 ];
 for (const card of cards) {
-  if (!customCards.some((registered) => registered.type === card.type)) customCards.push(card);
+  if (elements.has(card.type) && !customCards.some((registered) => registered.type === card.type)) customCards.push(card);
 }
 
 console.info(
