@@ -1,5 +1,5 @@
 const Q = new URL(import.meta.url).search;
-const { safeImageUrl, VOLUME_CSS, esc, svg, getLanguage, bindVolumeControl, volumeControlHtml, updateVolumeDisplay, autofillSimilar, getSharedSource } = await import(`./shared.js${Q}`);
+const { safeImageUrl, VOLUME_CSS, esc, svg, getLanguage, bindVolumeControl, volumeControlHtml, updateVolumeDisplay, autofillSimilar, getSharedSource, playbackPosition } = await import(`./shared.js${Q}`);
 const { THEME_COLORS } = await import(`./kiosk-theme.js${Q}`);
 const { listMaPlayers, isMaPlayer, maPlayerOptions, configuredPlayers, groupLeader, playerRef, resolvePlayer, resolveZone, isAmbiguousName } = await import(`./players.js${Q}`);
 
@@ -1385,12 +1385,7 @@ export class KioskNowPlayingCard extends HTMLElement {
       this._updateLyrics(Number(attributes.media_position) || 0);
       return;
     }
-    let position = Number(attributes.media_position) || 0;
-    if (state.state === 'playing' && attributes.media_position_updated_at) {
-      const updated = Date.parse(attributes.media_position_updated_at);
-      if (Number.isFinite(updated)) position += (Date.now() - updated) / 1000;
-    }
-    position = Math.max(0, Math.min(duration, position));
+    const position = playbackPosition(this._hass, state, duration);
     const percent = (position / duration) * 100;
     const fill = this.shadowRoot.getElementById('fill');
     const thumb = this.shadowRoot.getElementById('thumb');

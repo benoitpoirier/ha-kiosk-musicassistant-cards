@@ -1,7 +1,7 @@
 const Q = new URL(import.meta.url).search;
 const {
   BIB_MAX, BIB_TTL, LARGE_IMAGE_URL, SMALL_IMAGE_URL, KEYBOARD_ROWS, MEDIA_TYPES, mediaTypeFromUri,
-  normalizeSpotifyUri, autofillSimilar, PLAYING_STATES, safeImageUrl, VOLUME_CSS, defaultCategories, esc, formatDuration, svg, getLanguage, bindVolumeControl, volumeControlHtml, updateVolumeDisplay, getSharedSource, sharedSourceStorageKey,
+  normalizeSpotifyUri, autofillSimilar, PLAYING_STATES, safeImageUrl, VOLUME_CSS, defaultCategories, esc, formatDuration, svg, getLanguage, bindVolumeControl, volumeControlHtml, updateVolumeDisplay, getSharedSource, sharedSourceStorageKey, playbackPosition,
 } = await import(`./shared.js${Q}`);
 const { KIOSK_CSS, KIOSK_THEMES } = await import(`./kiosk-theme.js${Q}`);
 const { listMaPlayers, findActivePlayer, applyZoneGroup, configuredPlayers, resolveZone, maPlayerName } = await import(`./players.js${Q}`);
@@ -2443,14 +2443,10 @@ export class MusicAssistantTouchCard extends HTMLElement {
     const playerAttributes = (playerState && playerState.attributes) || {};
     const durationSeconds = parseInt(playerAttributes.media_duration, 10) || 0;
     if (!durationSeconds) return;
-    let playbackPosition = parseFloat(playerAttributes.media_position) || 0;
-    if (playerState && playerState.state === 'playing' && playerAttributes.media_position_updated_at) {
-      playbackPosition += (Date.now() - new Date(playerAttributes.media_position_updated_at).getTime()) / 1000;
-    }
-    playbackPosition = Math.max(0, Math.min(durationSeconds, playbackPosition));
-    fill.style.width = (playbackPosition / durationSeconds * 100) + '%';
+    const position = playbackPosition(this._hass, playerState, durationSeconds);
+    fill.style.width = (position / durationSeconds * 100) + '%';
     const currentTimeElement = sr.getElementById('playback-current-time');
-    if (currentTimeElement) currentTimeElement.textContent = formatDuration(Math.round(playbackPosition));
+    if (currentTimeElement) currentTimeElement.textContent = formatDuration(Math.round(position)) || '0:00';
   }
 
   _syncKioskEditMode() {

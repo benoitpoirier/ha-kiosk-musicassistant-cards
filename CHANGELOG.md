@@ -2,10 +2,11 @@
 
 All notable changes to Kiosk Music Assistant Cards, newest first, grouped by minor version.
 
-## 1.14 (1.14.0)
+## 1.14 (1.14.0 to 1.14.1)
 
 - **Stable Now Playing controls.** Speaker and queue controls, progress, playback and volume keep their positions as track titles wrap. The title, artist and album adjust within their own area.
 - **Marketplace icon.** The integration ships a custom icon in standard and high-resolution sizes.
+- **Accurate playback progress.** Both cards synchronize with the player's server clock so clock differences on kiosks do not shift the progress bar, seek position display or synchronized lyrics.
 
 ## 1.13 (1.13.0)
 

@@ -1,3 +1,11 @@
+get_playback_clock:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          domain: media_player
+
 get_track_lyrics:
   fields:
     config_entry_id:

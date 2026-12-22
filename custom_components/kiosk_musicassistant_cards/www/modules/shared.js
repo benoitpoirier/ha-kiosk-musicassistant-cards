@@ -15,6 +15,76 @@ export const esc = (s) => String(s == null ? '' : s)
 
 export const PLAYING_STATES = ['playing', 'paused', 'buffering'];
 
+// Position timestamps come from the player server, whose clock can differ from
+// the kiosk's. Share samples between cards using the same connection and player.
+const playbackClocks = new WeakMap();
+const CLOCK_REFRESH_MS = 60000;
+const CLOCK_RETRY_MS = 10000;
+const CLOCK_TIMEOUT_MS = 3000;
+
+async function samplePlaybackClock(hass, entityId, clock) {
+  clock.pending = true;
+  const sentAt = performance.now();
+  let timeout;
+  try {
+    const result = await Promise.race([
+      Promise.resolve().then(() => hass.callWS({
+        type: 'call_service', domain: 'kiosk_musicassistant_cards', service: 'get_playback_clock',
+        service_data: { entity_id: entityId }, return_response: true,
+      })),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Clock probe timed out')), CLOCK_TIMEOUT_MS); }),
+    ]);
+    const receivedAt = performance.now();
+    const timestamp = (result?.response || result)?.timestamp;
+    if (!Number.isFinite(timestamp)) throw new Error('Invalid server timestamp');
+    // The server sampled its clock during the round trip. Use the midpoint to
+    // compensate for request latency and a monotonic anchor to survive device
+    // clock changes without moving the progress bar.
+    clock.anchor = { serverMs: timestamp * 1000, localMs: (sentAt + receivedAt) / 2 };
+    clock.nextProbe = receivedAt + CLOCK_REFRESH_MS;
+  } catch (error) {
+    // Keep the last good sample through disconnects or temporary server errors.
+    clock.nextProbe = performance.now() + CLOCK_RETRY_MS;
+  } finally {
+    clearTimeout(timeout);
+    clock.pending = false;
+  }
+}
+
+function playbackClockNow(hass, entityId) {
+  if (!hass?.callWS || !entityId) return Date.now();
+  const connection = hass.connection || hass;
+  let clocks = playbackClocks.get(connection);
+  if (!clocks) {
+    clocks = new Map();
+    playbackClocks.set(connection, clocks);
+  }
+  let clock = clocks.get(entityId);
+  if (!clock) {
+    clock = { nextProbe: 0, pending: false, anchor: null };
+    clocks.set(entityId, clock);
+  }
+  const now = performance.now();
+  if (!clock.pending && now >= clock.nextProbe) void samplePlaybackClock(hass, entityId, clock);
+  if (clock.anchor) return clock.anchor.serverMs + now - clock.anchor.localMs;
+  // Show the reported position while the first probe is in flight; fall back
+  // to the device clock if the backend doesn't support clock synchronization.
+  return clock.nextProbe === 0 ? null : Date.now();
+}
+
+export function playbackPosition(hass, state, duration) {
+  const attributes = state?.attributes || {};
+  let position = Number(attributes.media_position) || 0;
+  if (state?.state === 'playing' && attributes.media_position_updated_at) {
+    const updated = Date.parse(attributes.media_position_updated_at);
+    if (Number.isFinite(updated)) {
+      const now = playbackClockNow(hass, state.entity_id);
+      if (now !== null) position += Math.max(0, (now - updated) / 1000);
+    }
+  }
+  return Math.max(0, Math.min(duration, position));
+}
+
 export function sharedSourceStorageKey(configEntryId) {
   const path = typeof location !== 'undefined' ? location.pathname : '';
   const dashboard = path.split('/').filter(Boolean)[0] || '';

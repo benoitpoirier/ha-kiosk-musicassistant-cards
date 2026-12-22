@@ -1,7 +1,10 @@
 """Kiosk Music Assistant Cards for Home Assistant."""
 
+import asyncio
 from datetime import timedelta
+from math import isfinite
 from pathlib import Path
+from time import time
 
 import voluptuous as vol
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
@@ -10,9 +13,12 @@ from homeassistant.components.music_assistant.helpers import get_music_assistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_integration
+from music_assistant_models.errors import MusicAssistantError
 from music_assistant_models.media_items import Track
 
 from .const import CARD_URL, DOMAIN, STATIC_URL
@@ -42,6 +48,7 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 WWW_PATH = Path(__file__).parent / "www"
 SERVICE_GET_TRACK_LYRICS = "get_track_lyrics"
+SERVICE_GET_PLAYBACK_CLOCK = "get_playback_clock"
 SERVICE_GET_TOP_PICKS = "get_top_picks"
 SERVICE_GET_RECOMMENDATIONS = "get_recommendations"
 SERVICE_GET_QUEUE_ITEMS = "get_queue_items"
@@ -60,9 +67,32 @@ async def _async_get_track_lyrics(call: ServiceCall) -> dict[str, str | None]:
     return {"lyrics": lyrics, "lrc_lyrics": lrc_lyrics}
 
 
+async def _async_get_playback_clock(call: ServiceCall) -> dict[str, float]:
+    """Return the clock that supplies the player's position timestamps."""
+    entry = er.async_get(call.hass).async_get(call.data["entity_id"])
+    if entry is None or entry.platform != "music_assistant" or not entry.config_entry_id:
+        return {"timestamp": time()}
+    mass = get_music_assistant_client(call.hass, entry.config_entry_id)
+    try:
+        async with asyncio.timeout(2):
+            timestamp = await mass.send_command("time")
+    except (MusicAssistantError, TimeoutError) as err:
+        raise HomeAssistantError("Could not read the Music Assistant clock") from err
+    if not isinstance(timestamp, (int, float)) or not isfinite(timestamp):
+        raise HomeAssistantError("Music Assistant returned an invalid clock timestamp")
+    return {"timestamp": timestamp}
+
+
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(WWW_PATH), cache_headers=False)]
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_PLAYBACK_CLOCK,
+        _async_get_playback_clock,
+        schema=vol.Schema({vol.Required("entity_id"): cv.entity_id}),
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,
