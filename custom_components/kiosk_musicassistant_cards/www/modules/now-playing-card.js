@@ -9,6 +9,7 @@ const GROUPING = 524288;
 // Default text sizes in px: [buttons shown, buttons hidden].
 const TEXT_SIZES = { title: [54, 100], artist: [29, 50], album: [21, 36] };
 
+const PLAYING_BARS = '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>';
 const NOW_PLAYING_STYLE = `
 :host { display:block; width:100%; color:#fff; container-type:inline-size; container-name:np;
   --np-acc:#f6b26b; --np-acc2:#e5739b; }
@@ -65,7 +66,7 @@ ha-icon { pointer-events:none; }
   transition:color .35s ease, transform .35s ease; }
 .lyric-line.active { color:#fff; transform:scale(1.04); }
 .pane-head { display:flex; align-items:center; gap:10px; padding:18px 16px 10px 22px; flex:none;
-  font-size:12.5px; font-weight:800; letter-spacing:.9px; text-transform:uppercase; color:rgba(255,255,255,.75); }
+  font-size:12.5px; font-weight:800; letter-spacing:.9px; color:rgba(255,255,255,.75); }
 .pane-head ha-icon { --mdc-icon-size:20px; color:var(--np-acc); }
 .pane-head .close { margin-left:auto; width:40px; height:40px; border-radius:50%; display:grid; place-items:center;
   background:rgba(255,255,255,.1); }
@@ -88,7 +89,7 @@ ha-icon { pointer-events:none; }
 .q-row.removing { opacity:0; transform:translateX(24px); max-height:0; padding-top:0; padding-bottom:0; pointer-events:none; }
 .q-ph { display:grid; place-items:center; background:rgba(255,255,255,.08); color:rgba(255,255,255,.5); }
 .q-tx { min-width:0; }
-.q-label { font-size:11px; font-weight:800; letter-spacing:.8px; text-transform:uppercase; color:var(--np-acc); }
+.q-label { font-size:11px; font-weight:800; letter-spacing:.8px; color:var(--np-acc); }
 .q-name { font-size:17px; font-weight:700; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .q-art { font-size:14px; color:rgba(255,255,255,.6); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .q-more,.pane-empty { padding:12px 14px; font-size:14px; color:rgba(255,255,255,.6); }
@@ -110,9 +111,9 @@ ha-icon { pointer-events:none; }
   border-top-color:var(--np-acc); }
 .eq { display:inline-flex; align-items:flex-end; gap:2px; height:14px; flex:none; }
 .eq i { width:3px; height:4px; border-radius:2px; background:var(--np-acc); opacity:.6; }
-.status.playing .eq i { opacity:1; animation:eq 1s ease-in-out infinite; }
-.status.playing .eq i:nth-child(2) { animation-delay:-.45s; }
-.status.playing .eq i:nth-child(3) { animation-delay:-.7s; }
+.playing .eq i { opacity:1; animation:eq 1s ease-in-out infinite; }
+.playing .eq i:nth-child(2) { animation-delay:-.45s; }
+.playing .eq i:nth-child(3) { animation-delay:-.7s; }
 @keyframes eq { 0%,100% { height:4px; } 50% { height:14px; } }
 .player-dialog { --player-pad:clamp(16px,2.7vh,28px); --player-gap:clamp(10px,1.6vh,16px); --player-control:clamp(44px,5.8vh,50px);
   width:min(1120px,calc(100vw - 40px)); height:min(840px,calc(100vh - 24px));
@@ -133,6 +134,9 @@ ha-icon { pointer-events:none; }
   background:rgba(255,255,255,.1); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); flex:none; }
 .auto-player { display:flex; align-items:center; justify-content:center; gap:8px; min-height:var(--player-control); padding:0 16px;
   border-radius:999px; background:rgba(255,255,255,.1); color:rgba(255,255,255,.85); font-size:clamp(14px,1.9vh,16px); font-weight:750; }
+.auto-player[hidden], .player-mode[hidden] { display:none; }
+.auto-player:disabled, .player-option:disabled { opacity:.55; }
+.player-option .eq { position:absolute; top:17px; left:16px; }
 .auto-player[aria-pressed="true"] { color:var(--np-acc); box-shadow:inset 0 0 0 1px currentColor; }
 .player-mode { display:flex; flex:1 0 100%; gap:6px; padding:4px; border-radius:999px;
   background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
@@ -155,7 +159,7 @@ ha-icon { pointer-events:none; }
   box-shadow:0 12px 30px -10px rgba(0,0,0,.55),0 0 0 6px rgba(255,255,255,.08); }
 .player-option-check { position:absolute; top:12px; right:12px; color:var(--np-acc); --mdc-icon-size:24px; }
 .player-option[aria-checked="false"] .player-option-check { color:rgba(255,255,255,.46); }
-.player-dialog[data-grouped] .player-options { padding-bottom:var(--player-gap); }
+.player-dialog[data-footer] .player-options { padding-bottom:var(--player-gap); }
 .player-dialog-footer { flex:none; display:grid; gap:6px; padding:0 var(--player-pad) var(--player-pad); }
 .player-dialog-footer[hidden], .player-done[hidden] { display:none; }
 .player-done { min-height:max(48px,var(--player-control)); width:100%; padding:8px 16px; border-radius:999px; background:#fff;
@@ -191,7 +195,7 @@ ha-icon { pointer-events:none; }
 @media (max-width:520px) {
   .player-dialog { width:calc(100vw - 24px); height:auto; max-height:calc(100vh - 24px); max-height:calc(100dvh - 24px); }
   .player-dialog-head { padding:16px; }
-  .player-dialog-head .auto-player { order:1; width:100%; }
+  .player-dialog-head .auto-player { order:1; flex:1 1 auto; padding:0 10px; }
   .player-mode { order:2; }
   .player-dialog-footer { padding:0 16px 16px; }
   .player-options { gap:12px; padding:0 16px 16px; }
@@ -201,6 +205,7 @@ ha-icon { pointer-events:none; }
   .player-option-icon ha-icon { --mdc-icon-size:27px; }
   .player-option-name { font-size:19px; }
   .player-option-detail { font-size:14px; }
+  .player-option .eq { left:auto; right:17px; top:auto; bottom:16px; }
   .player-option-check { right:12px; top:16px; --mdc-icon-size:22px; }
 }
 .mid { display:flex; flex:1; flex-direction:column; gap:clamp(10px,1.6cqw,20px); min-width:0; min-height:0; }
@@ -572,6 +577,7 @@ export class KioskNowPlayingCard extends HTMLElement {
         <dialog class="player-dialog" id="player-dialog" aria-labelledby="player-dialog-title">
           <div class="player-dialog-head">
             <h2 id="player-dialog-title">${esc(t.choosePlayer)}</h2>
+            <button class="auto-player" data-act="player-move">${svg('mdi:arrow-right-bold')}${esc(t.moveQueue)}</button>
             <button class="auto-player" data-act="player-auto">${svg('mdi:autorenew')}${esc(t.followPlayback)}</button>
             <button class="close" data-act="players-close" aria-label="${esc(t.close)}" autofocus>${svg('mdi:close')}</button>
             <div class="player-mode" role="group" aria-label="${esc(t.playerMode)}">
@@ -593,9 +599,9 @@ export class KioskNowPlayingCard extends HTMLElement {
       this.shadowRoot.getElementById('status').setAttribute('aria-expanded', String(dialog.open));
       if (!dialog.open) this._playerPicker = null;
     });
-    dialog.addEventListener('cancel', (event) => { if (this._groupBusy) event.preventDefault(); });
+    dialog.addEventListener('cancel', (event) => { if (this._pickerBusy) event.preventDefault(); });
     dialog.addEventListener('click', (event) => {
-      if (event.target !== dialog || this._groupBusy) return;
+      if (event.target !== dialog || this._pickerBusy) return;
       const rect = dialog.getBoundingClientRect();
       if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
     });
@@ -746,7 +752,7 @@ export class KioskNowPlayingCard extends HTMLElement {
     this.toggleAttribute('data-no-player', this._cfg.show_player === false);
     this.toggleAttribute('data-no-progress', this._cfg.show_progress === false);
     const status = this.shadowRoot.getElementById('status');
-    status.disabled = bare || this._cfg.show_player === false || !this._players.length || !!this._groupBusy;
+    status.disabled = bare || this._cfg.show_player === false || !this._players.length || !!this._pickerBusy;
     if (bare || this._cfg.show_player === false || !this._players.length) this.shadowRoot.getElementById('player-dialog').close();
     const shell = this.shadowRoot.querySelector('.shell');
     if (shell) {
@@ -1106,14 +1112,10 @@ export class KioskNowPlayingCard extends HTMLElement {
 
   async _applyPlayerSelection(ids, grouped) {
     const picker = this._playerPicker;
-    if (!picker || this._groupBusy || !ids.length) return;
+    if (!picker || this._pickerBusy || !ids.length) return;
     const leader = grouped ? this._groupLeaderFor(picker, ids) : ids[0];
     if (!leader) return;
-    const dialog = this.shadowRoot.getElementById('player-dialog');
-    this._groupBusy = true;
-    picker.error = '';
-    this._renderPlayerOptions();
-    try {
+    await this._runPickerAction(async () => {
       const [previousLeader, ...previousMembers] = this._temporaryGroup(picker.anchor);
       // Choosing a different leader ends the temporary group being edited.
       if (previousMembers.length && previousLeader !== leader) await this._makePlayerSolo(previousLeader);
@@ -1138,13 +1140,43 @@ export class KioskNowPlayingCard extends HTMLElement {
           return actual[0] === leader && actual.length === ids.length && ids.every((id) => actual.includes(id));
         });
       }
-      this._manualPlayer = leader;
+      return leader;
+    });
+  }
+
+  _queueSource(entity) {
+    const state = this._state(entity);
+    const source = state?.attributes?.mass_player_type === 'player' ? groupLeader(state) || entity : entity;
+    const current = this._state(source);
+    return isMaPlayer(current) && current.attributes.active_queue && !['unknown', 'unavailable'].includes(current.state)
+      ? source : null;
+  }
+
+  async _moveQueue(destination) {
+    const source = this._playerPicker.moveSource;
+    await this._runPickerAction(async () => {
+      const autoPlay = ['playing', 'buffering'].includes(this._state(source)?.state);
+      await this._hass.callService('music_assistant', 'transfer_queue',
+        { source_player: source, auto_play: autoPlay }, { entity_id: destination });
+      this._queueOpen = false;
+      return destination;
+    });
+  }
+
+  async _runPickerAction(action) {
+    const picker = this._playerPicker;
+    const dialog = this.shadowRoot.getElementById('player-dialog');
+    this._pickerBusy = true;
+    picker.error = '';
+    this._renderPlayerOptions();
+    try {
+      this._manualPlayer = await action();
       dialog.close();
     } catch (error) {
       picker.error = error && error.message ? error.message : String(error);
       if (!dialog.open) this._notice = picker.error;
     } finally {
-      this._groupBusy = false;
+      this._pickerBusy = false;
       this._signature = '';
       this._sync();
     }
@@ -1155,34 +1187,54 @@ export class KioskNowPlayingCard extends HTMLElement {
     if (!picker) return;
     const t = this._getTranslations();
     const dialog = this.shadowRoot.getElementById('player-dialog');
-    const grouped = picker.mode === 'grouped';
+    const moving = !!picker.moveSource;
+    const grouped = !moving && picker.mode === 'grouped';
+    const source = this._queueSource(moving ? picker.moveSource : this._entity);
+    const sourceQueue = this._state(source)?.attributes?.active_queue;
+    const destinations = new Set();
+    if (sourceQueue) {
+      for (const { entity } of this._controlPlayers) {
+        const state = this._state(entity);
+        if (!isMaPlayer(state) || ['unavailable', 'unknown'].includes(state.state)) continue;
+        if (state.attributes.active_queue === sourceQueue) continue;
+        if (state.attributes.mass_player_type === 'player' && groupLeader(state)) continue;
+        destinations.add(entity);
+      }
+    }
     const players = grouped ? this._groupPlayers : this._players;
     const selectedIds = players.filter((player) => picker.selected.has(player.entity)).map((player) => player.entity);
     const selectedAvailable = selectedIds.length === picker.selected.size && selectedIds.every((id) => {
       const state = this._state(id);
       return state && !['unknown', 'unavailable'].includes(state.state);
     });
-    const leader = this._groupLeaderFor(picker, selectedIds);
-    dialog.toggleAttribute('data-grouped', grouped);
-    this.shadowRoot.getElementById('player-dialog-title').textContent = grouped ? t.chooseSpeakers : t.choosePlayer;
-    const auto = dialog.querySelector('.auto-player');
+    const leader = grouped && this._groupLeaderFor(picker, selectedIds);
+    dialog.toggleAttribute('data-footer', grouped || moving);
+    this.shadowRoot.getElementById('player-dialog-title').textContent = moving ? t.moveQueueTo : grouped ? t.chooseSpeakers : t.choosePlayer;
+    const move = dialog.querySelector('[data-act="player-move"]');
+    move.hidden = moving;
+    move.disabled = this._pickerBusy || !source || !destinations.size;
+    const auto = dialog.querySelector('[data-act="player-auto"]');
+    auto.hidden = moving;
+    dialog.querySelector('.player-mode').hidden = moving;
     auto.setAttribute('aria-pressed', String(!this._manualPlayer));
-    auto.disabled = !!this._groupBusy;
-    dialog.querySelector('.close').disabled = !!this._groupBusy;
+    auto.disabled = !!this._pickerBusy;
+    dialog.querySelector('.close').disabled = !!this._pickerBusy;
     for (const button of dialog.querySelectorAll('.player-mode button')) {
       button.setAttribute('aria-pressed', String(button.dataset.act === `player-${picker.mode}`));
-      button.disabled = !!this._groupBusy;
+      button.disabled = !!this._pickerBusy;
     }
     const focused = this.shadowRoot.activeElement?.dataset?.entity;
     const replaced = this._patch('player-options', players.map((player) => {
       const { name, memberNames, stateLabel, available, icon } = this._playerDetails(player, t);
-      const selected = grouped ? picker.selected.has(player.entity) : player.entity === this._entity;
-      const disabled = this._groupBusy || (!available && !(grouped && selected));
+      const selected = grouped ? picker.selected.has(player.entity) : player.entity === (moving ? picker.moveSource : this._entity);
+      const playing = this._state(player.entity)?.state === 'playing';
+      const disabled = this._pickerBusy || (moving ? !source || !destinations.has(player.entity) : !available && !(grouped && selected));
       const track = this._state(player.entity)?.attributes?.media_title;
-      const selection = grouped ? `role="checkbox" aria-checked="${selected}"` : `aria-pressed="${selected}"`;
+      const selection = moving ? '' : grouped ? `role="checkbox" aria-checked="${selected}"` : `aria-pressed="${selected}"`;
       const check = grouped ? (selected ? 'mdi:checkbox-marked' : 'mdi:checkbox-blank-outline') : (selected ? 'mdi:check-circle' : '');
       const namedGroup = this._state(player.entity)?.attributes?.mass_player_type === 'group';
-      return `<button class="player-option" data-act="player" data-entity="${esc(player.entity)}" ${selection}${disabled ? ' disabled' : ''}>
+      return `<button class="player-option${playing ? ' playing' : ''}" data-act="player" data-entity="${esc(player.entity)}" ${selection}${disabled ? ' disabled' : ''}>
+        ${playing ? PLAYING_BARS : ''}
         <span class="player-option-icon">${svg(namedGroup ? icon : 'mdi:speaker')}</span><span class="player-option-text"><span class="player-option-name">${esc(name)}</span>
           ${namedGroup && memberNames.length ? `<span class="player-option-detail">${esc(memberNames.join(' · '))}</span>` : ''}
           <span class="player-option-detail">${esc([stateLabel, track].filter(Boolean).join(' · '))}</span></span>
@@ -1193,13 +1245,16 @@ export class KioskNowPlayingCard extends HTMLElement {
     }
     const feedback = this.shadowRoot.getElementById('player-feedback');
     const help = grouped && selectedIds.length >= 2 ? (!selectedAvailable ? t.groupUnavailable : !leader ? t.groupUnsupported : '') : '';
-    feedback.textContent = picker.error || (this._groupBusy ? (grouped ? '' : t.applyingGroup) : help);
+    feedback.textContent = picker.error || help;
+    if (moving && !source) feedback.textContent = t.queueEmpty;
+    if (this._pickerBusy && !grouped && !moving) feedback.textContent = t.applyingGroup;
     feedback.classList.toggle('error', !!picker.error);
     const done = dialog.querySelector('.player-done');
-    done.hidden = !grouped;
-    done.disabled = !!this._groupBusy || selectedIds.length < 2 || !selectedAvailable || !leader;
-    done.textContent = this._groupBusy ? t.applyingGroup : t.done;
-    this.shadowRoot.getElementById('player-footer').hidden = !grouped && !feedback.textContent;
+    done.hidden = !grouped && !moving;
+    done.disabled = !!this._pickerBusy || (!moving && (selectedIds.length < 2 || !selectedAvailable || !leader));
+    if (moving) done.textContent = this._pickerBusy ? t.movingQueue : t.cancel;
+    else done.textContent = this._pickerBusy ? t.applyingGroup : t.done;
+    this.shadowRoot.getElementById('player-footer').hidden = done.hidden && !feedback.textContent;
   }
 
   _render(state, attributes, picture) {
@@ -1220,7 +1275,7 @@ export class KioskNowPlayingCard extends HTMLElement {
     const statusLabel = `${t.choosePlayer} · ${stateLabel} · ${playerName}`;
     statusEl.title = statusLabel;
     statusEl.setAttribute('aria-label', statusLabel);
-    this._patch('status', `<span class="eq"><i></i><i></i><i></i></span>
+    this._patch('status', `${PLAYING_BARS}
       <span class="st-player">${svg(icon)}<span>${esc(playerName)}</span></span>
       <span class="st-chevron" aria-hidden="true"></span>`);
 
@@ -1477,20 +1532,28 @@ export class KioskNowPlayingCard extends HTMLElement {
   _click(event) {
     const target = event.composedPath().find((node) => node && node.dataset && node.dataset.act);
     if (!target) return;
-    if (target.disabled || (this._groupBusy && target.closest('.player-dialog'))) return;
+    if (target.disabled || (this._pickerBusy && target.closest('.player-dialog'))) return;
     const state = this._state(this._entity);
     const attributes = (state && state.attributes) || {};
     if (target.dataset.act === 'players') {
-      if (!this._groupBusy) this._openPlayerPicker();
+      if (!this._pickerBusy) this._openPlayerPicker();
     } else if (target.dataset.act === 'players-close') {
       this.shadowRoot.getElementById('player-dialog').close();
+    } else if (target.dataset.act === 'player-move' || (target.dataset.act === 'player-done' && this._playerPicker.moveSource)) {
+      const picker = this._playerPicker;
+      picker.moveSource = picker.moveSource ? null : this._queueSource(this._entity);
+      picker.error = '';
+      this._renderPlayerOptions();
+      this.shadowRoot.querySelector(picker.moveSource ? '.player-done' : '[data-act="player-move"]').focus();
     } else if (target.dataset.act === 'player-single' || target.dataset.act === 'player-grouped') {
       this._playerPicker.mode = target.dataset.act === 'player-grouped' ? 'grouped' : 'single';
       this._playerPicker.error = '';
       this._renderPlayerOptions();
     } else if (target.dataset.act === 'player') {
       const id = target.dataset.entity;
-      if (this._playerPicker.mode === 'grouped') {
+      if (this._playerPicker.moveSource) {
+        this._moveQueue(id);
+      } else if (this._playerPicker.mode === 'grouped') {
         const selected = this._playerPicker.selected;
         if (selected.has(id)) selected.delete(id);
         else selected.add(id);

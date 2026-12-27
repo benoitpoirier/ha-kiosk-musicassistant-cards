@@ -2,6 +2,12 @@
 
 All notable changes to Kiosk Music Assistant Cards, newest first, grouped by minor version.
 
+## 1.15 (1.15.0)
+
+- **Move Queue.** Transfer the current Music Assistant queue from the Now Playing speaker picker with one tap on the destination.
+- **Speaker Status.** Animated bars identify playing speakers in the picker.
+- **Title Case.** Card headings and button labels use consistent capitalization.
+
 ## 1.14 (1.14.0 to 1.14.1)
 
 - **Stable Now Playing controls.** Speaker and queue controls, progress, playback and volume keep their positions as track titles wrap. The title, artist and album adjust within their own area.
@@ -10,7 +16,7 @@ All notable changes to Kiosk Music Assistant Cards, newest first, grouped by min
 
 ## 1.13 (1.13.0)
 
-- **Now Playing speaker selector.** Tap the current speaker or group to choose from the configured players. A manual selection stays active until you choose *Follow playback*, which restores automatic selection in the configured priority order.
+- **Now Playing speaker selector.** Tap the current speaker or group to choose from the configured players. A manual selection stays active until you choose *Follow Playback*, which restores automatic selection in the configured priority order.
 - **Temporary speaker groups.** Switch between Single and Grouped mode to sync compatible speakers directly from Now Playing. Existing group members are preselected, Done applies the changes, and closing the selector cancels them. Selecting a single speaker dissolves the current temporary group.
 - **Responsive speaker selector.** The tiles and controls adapt to the available height, including shorter landscape tablets and larger theme fonts. Two rows fit comfortably at 700px, with scrolling available when needed.
 - **Fixed card registration during Home Assistant startup.** Cards register independently as their modules load and recover if the frontend replaces its custom-element registry.

@@ -78,7 +78,7 @@ ha-icon { pointer-events:none; }
          white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .now-playing .a { font-size:12.5px; color:var(--subtle); margin-top:2px;
          white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.now-playing .status-label { font-size:10px; font-weight:700; letter-spacing:.5px; text-transform:uppercase;
+.now-playing .status-label { font-size:10px; font-weight:700; letter-spacing:.5px;
           color:var(--acc); margin-top:6px; white-space:nowrap; overflow:hidden;
           text-overflow:ellipsis; }
 .now-playing .progress { position:relative; width:100%; padding:12px 2px 0; }
@@ -196,7 +196,7 @@ ha-icon { pointer-events:none; }
 .featured-art img { width:100%; height:100%; object-fit:cover; display:block; }
 .featured-content { min-width:0; flex:1 1 auto; color:#fff; }
 .featured-label { display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700;
-                letter-spacing:.8px; text-transform:uppercase; color:rgba(255,255,255,.75);
+                letter-spacing:.8px; color:rgba(255,255,255,.75);
                 white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .featured-label ha-icon { --mdc-icon-size:16px; }
 .featured-title { font-size:30px; font-weight:800; letter-spacing:-.5px; line-height:1.1; margin-top:8px;
@@ -330,7 +330,7 @@ ha-icon { pointer-events:none; }
   box-shadow:0 7px 20px var(--acc-glow,rgba(29,185,84,.3)); }
 .launch-badge ha-icon { --mdc-icon-size:23px; }
 .launch-eyebrow { margin:0; color:var(--muted); font-size:10px; font-weight:800;
-  line-height:1.2; text-transform:uppercase; }
+  line-height:1.2; }
 .launch-title { margin:3px 0 0; font-size:19px; line-height:1.2; font-weight:750; }
 .launch-player { margin:4px 0 0; color:var(--subtle); font-size:12px; line-height:1.3;
   overflow-wrap:anywhere; }
@@ -732,7 +732,10 @@ export class MusicAssistantTouchCard extends HTMLElement {
     if (row.translation_key === 'because_you_listen' && row.seed) return translations.omdat.replace('{x}', row.seed);
     const name = String(row.name || '');
     const translationKey = String(row.translation_key || '').replace(/_/g, ' ').toLowerCase();
-    return translations.rijNamen[name.toLowerCase()] || translations.rijNamen[translationKey] || name;
+    return translations.rijNamen[name.toLowerCase()] || translations.rijNamen[translationKey] || name.replace(/\S+/g, (word, index) => {
+      if (index && index + word.length < name.length && /^(a|an|the|and|or|for|in|of|on|to|at|from|by|with|as|per|but)$/i.test(word)) return word;
+      return word[0].toUpperCase() + word.slice(1);
+    });
   }
 
   _getSubtitle(it) {

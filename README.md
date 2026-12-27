@@ -304,7 +304,9 @@ favorite_accounts:
 | `username` | none | Music Assistant user used to look up similar tracks. Overrides `follow_source`. |
 | `favorite_accounts` | none | Maps a provider instance id to a SpotifyPlus `media_player` to show a favourite (heart) button for the current track. |
 
-Tap the current speaker pill to open the speaker selector. **Single** selects one configured speaker or existing group immediately. **Grouped** lets you select two or more compatible configured speakers and tap **Done** to apply a temporary Music Assistant sync group. The current group opens with its members checked, and tapping outside the selector cancels the draft. Switching to Single and choosing a speaker dissolves the temporary group being controlled. Tap **Follow playback** to return to automatic selection in the configured priority order.
+Tap the current speaker pill to open the speaker selector. **Single** selects one configured speaker or existing group immediately. **Grouped** lets you select two or more compatible configured speakers and tap **Done** to apply a temporary Music Assistant sync group. The current group opens with its members checked, and tapping outside the selector cancels the draft. Switching to Single and choosing a speaker dissolves the temporary group being controlled. Tap **Follow Playback** to return to automatic selection in the configured priority order.
+
+Tap **Move Queue** and choose a destination to transfer the current Music Assistant queue in one tap. The card switches to that speaker after the transfer. A paused queue stays paused. Speakers sharing the source queue and unavailable destinations are disabled. **Cancel** returns to the previous speaker selection.
 
 Synchronised lyrics are shown only when Music Assistant provides time-stamped (LRC) lyrics for the current track.
 

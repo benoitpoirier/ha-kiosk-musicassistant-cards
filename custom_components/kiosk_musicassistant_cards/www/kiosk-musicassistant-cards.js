@@ -1,6 +1,6 @@
 // Entry point. Home Assistant loads this resource as a JavaScript module.
 // Sub-modules are imported with the same ?v= query so a new version never reuses cached files.
-const VERSION = '1.14.1';
+const VERSION = '1.15.0';
 const Q = new URL(import.meta.url).search || `?v=${VERSION}`;
 const DOCS = 'https://github.com/benoitpoirier/ha-kiosk-musicassistant-cards';
 
@@ -50,14 +50,14 @@ const customCards = Array.isArray(window.customCards)
 const cards = [
   {
     type: 'kiosk-musicassistant-card',
-    name: 'Kiosk Music Assistant (browser)',
+    name: 'Kiosk Music Assistant (Browser)',
     preview: false,
     description: 'Music Assistant player, library and search in one card, built for touch panels',
     documentationURL: DOCS,
   },
   {
     type: 'kiosk-musicassistant-now-playing',
-    name: 'Kiosk Music Assistant (now playing)',
+    name: 'Kiosk Music Assistant (Now Playing)',
     preview: false,
     description: 'Full-screen now playing view for Music Assistant players, with synced lyrics',
     documentationURL: DOCS,
