@@ -29,6 +29,16 @@
     }
   },
   "services": {
+    "get_playback_clock": {
+      "name": "Obtenir l’horloge de lecture",
+      "description": "Retourne l’horodatage du serveur utilisé pour calculer la position de lecture.",
+      "fields": {
+        "entity_id": {
+          "name": "Lecteur",
+          "description": "Lecteur multimédia dont l’horloge doit être interrogée."
+        }
+      }
+    },
     "get_track_lyrics": {
       "name": "Obtenir les paroles",
       "description": "Retourne les paroles brutes et synchronisées (LRC) connues de Music Assistant pour un titre.",

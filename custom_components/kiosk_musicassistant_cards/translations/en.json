@@ -29,6 +29,16 @@
     }
   },
   "services": {
+    "get_playback_clock": {
+      "name": "Get playback clock",
+      "description": "Return the server timestamp used to calculate the player's playback position.",
+      "fields": {
+        "entity_id": {
+          "name": "Player",
+          "description": "Media player whose clock to query."
+        }
+      }
+    },
     "get_track_lyrics": {
       "name": "Get track lyrics",
       "description": "Return the plain and synchronised (LRC) lyrics Music Assistant has for a track.",

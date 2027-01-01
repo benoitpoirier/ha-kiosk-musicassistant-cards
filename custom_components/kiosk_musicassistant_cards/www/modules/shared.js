@@ -15,6 +15,76 @@ export const esc = (s) => String(s == null ? '' : s)
 
 export const PLAYING_STATES = ['playing', 'paused', 'buffering'];
 
+// Position timestamps come from the player server, whose clock can differ from
+// the kiosk's. Share samples between cards using the same connection and player.
+const playbackClocks = new WeakMap();
+const CLOCK_REFRESH_MS = 60000;
+const CLOCK_RETRY_MS = 10000;
+const CLOCK_TIMEOUT_MS = 3000;
+
+async function samplePlaybackClock(hass, entityId, clock) {
+  clock.pending = true;
+  const sentAt = performance.now();
+  let timeout;
+  try {
+    const result = await Promise.race([
+      Promise.resolve().then(() => hass.callWS({
+        type: 'call_service', domain: 'kiosk_musicassistant_cards', service: 'get_playback_clock',
+        service_data: { entity_id: entityId }, return_response: true,
+      })),
+      new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Clock probe timed out')), CLOCK_TIMEOUT_MS); }),
+    ]);
+    const receivedAt = performance.now();
+    const timestamp = (result?.response || result)?.timestamp;
+    if (!Number.isFinite(timestamp)) throw new Error('Invalid server timestamp');
+    // The server sampled its clock during the round trip. Use the midpoint to
+    // compensate for request latency and a monotonic anchor to survive device
+    // clock changes without moving the progress bar.
+    clock.anchor = { serverMs: timestamp * 1000, localMs: (sentAt + receivedAt) / 2 };
+    clock.nextProbe = receivedAt + CLOCK_REFRESH_MS;
+  } catch (error) {
+    // Keep the last good sample through disconnects or temporary server errors.
+    clock.nextProbe = performance.now() + CLOCK_RETRY_MS;
+  } finally {
+    clearTimeout(timeout);
+    clock.pending = false;
+  }
+}
+
+function playbackClockNow(hass, entityId) {
+  if (!hass?.callWS || !entityId) return Date.now();
+  const connection = hass.connection || hass;
+  let clocks = playbackClocks.get(connection);
+  if (!clocks) {
+    clocks = new Map();
+    playbackClocks.set(connection, clocks);
+  }
+  let clock = clocks.get(entityId);
+  if (!clock) {
+    clock = { nextProbe: 0, pending: false, anchor: null };
+    clocks.set(entityId, clock);
+  }
+  const now = performance.now();
+  if (!clock.pending && now >= clock.nextProbe) void samplePlaybackClock(hass, entityId, clock);
+  if (clock.anchor) return clock.anchor.serverMs + now - clock.anchor.localMs;
+  // Show the reported position while the first probe is in flight; fall back
+  // to the device clock if the backend doesn't support clock synchronization.
+  return clock.nextProbe === 0 ? null : Date.now();
+}
+
+export function playbackPosition(hass, state, duration) {
+  const attributes = state?.attributes || {};
+  let position = Number(attributes.media_position) || 0;
+  if (state?.state === 'playing' && attributes.media_position_updated_at) {
+    const updated = Date.parse(attributes.media_position_updated_at);
+    if (Number.isFinite(updated)) {
+      const now = playbackClockNow(hass, state.entity_id);
+      if (now !== null) position += Math.max(0, (now - updated) / 1000);
+    }
+  }
+  return Math.max(0, Math.min(duration, position));
+}
+
 export function sharedSourceStorageKey(configEntryId) {
   const path = typeof location !== 'undefined' ? location.pathname : '';
   const dashboard = path.split('/').filter(Boolean)[0] || '';
@@ -113,47 +183,53 @@ export const MEDIA_TYPES = [
 // one block below and translating it.
 export const TAAL = {
   en: {
-    soort: { track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', radio: 'Radio stations' },
+    soort: { track: 'Tracks', album: 'Albums', artist: 'Artists', playlist: 'Playlists', radio: 'Radio Stations' },
     zoeken: 'Search artist, album or track',
-    toetsen: 'KEYS', verberg: 'HIDE', zoek: 'SEARCH',
-    verplaats: { eyebrow: 'Switch speaker', title: 'Move playback here?', text: 'Stop playback on {from} and continue on {to}.', yes: 'Move playback', no: 'Just switch' },
-    wissen: 'Clear', spatie: 'space',
+    toetsen: 'Keys', verberg: 'Hide', zoek: 'Search',
+    verplaats: { eyebrow: 'Switch Speaker', title: 'Move Playback Here?', text: 'Stop playback on {from} and continue on {to}.', yes: 'Move Playback', no: 'Just Switch' },
+    wissen: 'Clear', spatie: 'Space',
     bezigZoeken: 'Searching...', geenResultaat: 'No results.',
     geenCats: 'No categories configured.',
-    terug: 'Back', resultaten: 'Results', speelAlles: 'Play all',
+    terug: 'Back', resultaten: 'Results', speelAlles: 'Play All',
     bezigOphalen: 'Loading...', geenNummers: 'No tracks found.',
     nummer: 'track', nummers: 'tracks', uur: 'h', minuut: 'min',
-    stil: 'Nothing playing', geenSpeler: 'Player not found',
-    speeltOp: 'playing on', shuffleTitel: 'Shuffle', herhaalTitel: 'Repeat',
+    stil: 'Nothing Playing', geenSpeler: 'Player Not Found',
+    speeltOp: 'Playing on', shuffleTitel: 'Shuffle', herhaalTitel: 'Repeat',
     speler: 'Player',
-    standaardCats: ['Top picks for you', 'Recently played', 'Recently added', 'Playlists'],
-    ontdek: 'Discover', ontdekKop: 'Picked for you', ontdekLeeg: 'No recommendations yet. Play some music and come back later.',
+    standaardCats: ['Top Picks for You', 'Recently Played', 'Recently Added', 'Playlists'],
+    ontdek: 'Discover', ontdekKop: 'Picked for You', ontdekLeeg: 'No recommendations yet. Play some music and come back later.',
     launch: {
-      eyebrow: 'PLAYBACK', title: 'Loading your track', success: 'Playback confirmed',
-      player: 'On {player}', hide: 'Hide progress', elapsed: '{seconds} s elapsed',
+      eyebrow: 'Playback', title: 'Loading Your Track', success: 'Playback Confirmed',
+      player: 'On {player}', hide: 'Hide Progress', elapsed: '{seconds} s elapsed',
       steps: [
-        { title: 'Prepare the player', detail: 'Apply configured zone and group actions, if needed' },
-        { title: 'Check the volume', detail: 'Adjust only if it exceeds the configured limit' },
-        { title: 'Send the track to Music Assistant', detail: 'Home Assistant forwards the selected track' },
-        { title: 'Confirm playback', detail: 'Wait for this player to report the selected track as playing' },
+        { title: 'Prepare the Player', detail: 'Apply configured zone and group actions, if needed' },
+        { title: 'Check the Volume', detail: 'Adjust only if it exceeds the configured limit' },
+        { title: 'Send the Track to Music Assistant', detail: 'Home Assistant forwards the selected track' },
+        { title: 'Confirm Playback', detail: 'Wait for this player to report the selected track as playing' },
       ],
       status: ['Preparing the selected zone…', 'Checking the configured volume limit…',
         'Music Assistant is processing the request…', 'Waiting for the player to confirm playback…',
         'Playback confirmed'],
     },
-    luister: 'Play', opnieuw: 'Refresh', spelerTonen: 'Show player', spelerVerbergen: 'Hide player', voorJou: 'Recommended for you', zoektVoorJou: 'Finding new music for you…', omdat: 'Because you listen to {x}',
+    luister: 'Play', opnieuw: 'Refresh', spelerTonen: 'Show Player', spelerVerbergen: 'Hide Player', voorJou: 'Recommended for You', zoektVoorJou: 'Finding New Music for You…', omdat: 'Because You Listen to {x}',
     type1: { track: 'Track', album: 'Album', artist: 'Artist', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Audiobook' },
     rijNamen: {},
     np: {
-      seek: 'Seek in track', playing: 'Playing', paused: 'Paused', stopped: 'Stopped',
+      moveQueue: 'Move Queue', moveQueueTo: 'Move Queue to…', cancel: 'Cancel', movingQueue: 'Moving Queue…',
+      seek: 'Seek in Track', playing: 'Playing', paused: 'Paused', stopped: 'Stopped',
+      choosePlayer: 'Select Speaker', chooseSpeakers: 'Select Speakers', followPlayback: 'Follow Playback', close: 'Close', unavailable: 'Unavailable',
+      playerMode: 'Speaker Mode', single: 'Single', grouped: 'Grouped', done: 'Done',
+      groupUnavailable: 'A selected speaker is unavailable',
+      groupUnsupported: 'These speakers do not support grouping', applyingGroup: 'Applying…',
+      groupTimeout: 'Music Assistant did not confirm the speaker change. Check whether the speakers support grouping and try again.',
       coverOf: 'Cover of', previous: 'Previous', play: 'Play', pause: 'Pause', next: 'Next',
-      favAdd: 'Add to favourites', favRemove: 'Remove from favourites',
-      queue: 'Queue', lyrics: 'Lyrics', volDown: 'Volume down', volUp: 'Volume up',
-      queueLoading: 'Loading queue…', queueEmpty: 'Queue empty or unavailable',
-      track: 'Track', nowLabel: 'Now playing', nextLabel: 'Up next', remove: 'Remove from queue',
+      favAdd: 'Add to Favourites', favRemove: 'Remove from Favourites',
+      queue: 'Queue', lyrics: 'Lyrics', volDown: 'Volume Down', volUp: 'Volume Up',
+      queueLoading: 'Loading Queue…', queueEmpty: 'Queue Empty or Unavailable',
+      track: 'Track', nowLabel: 'Now Playing', nextLabel: 'Up Next', remove: 'Remove from Queue',
     },
     npEd: {
-      display: 'Display', textWith: 'Text size with buttons', textWithout: 'Text size without buttons', advanced: 'Advanced',
+      display: 'Display', textWith: 'Text Size with Buttons', textWithout: 'Text Size Without Buttons', advanced: 'Advanced',
       config_entry_id: 'Music Assistant', height: 'Height (px, 0 = Auto: fill the screen below the card)',
       show_buttons: 'Show buttons (off hides all of them)', show_player: 'Show the current player',
       show_favorite: 'Show the favourite button', show_queue: 'Show the queue button', show_lyrics: 'Show the lyrics button',
@@ -168,7 +244,7 @@ export const TAAL = {
       autofill_similar: 'Queue 10 similar tracks when the last track plays', volume_step: 'Volume button step (%)',
     },
     ed: {
-      algemeen: 'General', zones: 'Speakers', sources: 'Music sources', cats: 'Categories', links: 'Navigation buttons',
+      algemeen: 'General', zones: 'Speakers', sources: 'Music Sources', cats: 'Categories', links: 'Navigation Buttons',
       config_entry_id: 'Music Assistant', height: 'Card height (pixels)',
       fill: 'Fill the screen below the card (ignores the height above)',
       fill_margin: 'Space at the bottom when filling (px)',
@@ -187,8 +263,8 @@ export const TAAL = {
       retry_next: 'Re-send skip if nothing happens (Chromecast)',
       autofill_similar: 'Queue 10 similar tracks when the last track of the queue plays',
       full_modal: 'Full modal on play (detailed progress steps)',
-      automatisch: 'Follow Home Assistant', openen: 'Show its tracks', afspelen: 'Play it',
-      entityHint: 'Saved by Music Assistant name, so the zone follows a player that Music Assistant re-creates. Zone order (Move up / Move down) sets the priority when several play.',
+      automatisch: 'Follow Home Assistant', openen: 'Show Its Tracks', afspelen: 'Play It',
+      entityHint: 'Saved by Music Assistant name, so the zone follows a player that Music Assistant re-creates. Zone order (Move Up / Move Down) sets the priority when several play.',
       nietMa: 'Not a Music Assistant player: the card cannot play on it.', dubbelMa: 'Several available Music Assistant players are named {name}: the card uses the first one. Rename one in Music Assistant to tell them apart.', groep: 'group',
       naam: 'Name', entity: 'Player', volume: 'Volume goes to (optional)', icon: 'Icon',
       username: 'Music Assistant user',
@@ -203,79 +279,85 @@ export const TAAL = {
       uriHint: 'A Music Assistant media id, for example library://playlist/65. '
         + 'Developer tools > Actions > "Music Assistant: Search" returns the id of '
         + 'anything you search for - see the README.',
-      play: 'Play straight away', radio: 'Radio mode',
+      play: 'Play Straight Away', radio: 'Radio Mode',
       pad: 'Dashboard path', tegels: 'Tiles',
-      zoneToe: 'Add speaker', sourceToe: 'Add source', catToe: 'Add category', tegelToe: 'Add tile', linkToe: 'Add button',
-        omhoog: 'Move up', omlaag: 'Move down',
+      zoneToe: 'Add Speaker', sourceToe: 'Add Source', catToe: 'Add Category', tegelToe: 'Add Tile', linkToe: 'Add Button',
+        omhoog: 'Move Up', omlaag: 'Move Down',
       weg: 'Remove', naamloos: 'Unnamed',
       weergave: 'Display', spelenKop: 'Playing', zoekKop: 'Search',
-      vullen: 'Tiles come from', bronHand: 'A list I make myself',
-      bronAuto: 'Music Assistant fills it',
+      vullen: 'Tiles come from', bronHand: 'A List I Make Myself',
+      bronAuto: 'Music Assistant Fills It',
       media_type: 'What kind', recommendations: 'Recommendations',
       order_by: 'Order', favorite: 'Favourites only',
       aantal: 'How many tiles', autoTegels: 'filled by Music Assistant',
-      ordStandaard: 'Library order', ordRecent: 'Recently played',
-      ordNieuw: 'Recently added', ordRandom: 'Random',
+      ordStandaard: 'Library Order', ordRecent: 'Recently Played',
+      ordNieuw: 'Recently Added', ordRandom: 'Random',
     },
   },
   nl: {
     soort: { track: 'Nummers', album: 'Albums', artist: 'Artiesten', playlist: 'Playlists', radio: 'Radiozenders' },
     zoeken: 'Zoek artiest, album of nummer',
-    toetsen: 'TOETSEN', verberg: 'VERBERG', zoek: 'ZOEK',
-    verplaats: { eyebrow: 'Speaker wisselen', title: 'Muziek hierheen verplaatsen?', text: 'Stop het afspelen op {from} en ga verder op {to}.', yes: 'Muziek verplaatsen', no: 'Alleen wisselen' },
-    wissen: 'Wissen', spatie: 'spatie',
-    bezigZoeken: 'Bezig met zoeken...', geenResultaat: 'Geen resultaten.',
+    toetsen: 'Toetsen', verberg: 'Verberg', zoek: 'Zoek',
+    verplaats: { eyebrow: 'Speaker Wisselen', title: 'Muziek Hierheen Verplaatsen?', text: 'Stop het afspelen op {from} en ga verder op {to}.', yes: 'Muziek Verplaatsen', no: 'Alleen Wisselen' },
+    wissen: 'Wissen', spatie: 'Spatie',
+    bezigZoeken: 'Bezig met Zoeken...', geenResultaat: 'Geen resultaten.',
     geenCats: 'Geen categorieen ingesteld.',
-    terug: 'Terug', resultaten: 'Resultaten', speelAlles: 'Speel alles',
-    bezigOphalen: 'Bezig met ophalen...', geenNummers: 'Geen nummers gevonden.',
+    terug: 'Terug', resultaten: 'Resultaten', speelAlles: 'Speel Alles',
+    bezigOphalen: 'Bezig met Ophalen...', geenNummers: 'Geen nummers gevonden.',
     nummer: 'nummer', nummers: 'nummers', uur: 'u', minuut: 'min',
-    stil: 'Niets aan het spelen', geenSpeler: 'Speler niet gevonden',
-    speeltOp: 'speelt op', shuffleTitel: 'Willekeurige volgorde', herhaalTitel: 'Herhalen',
+    stil: 'Niets aan het Spelen', geenSpeler: 'Speler Niet Gevonden',
+    speeltOp: 'Speelt op', shuffleTitel: 'Willekeurige Volgorde', herhaalTitel: 'Herhalen',
     speler: 'Speler',
-    standaardCats: ['Topkeuzes voor jou', 'Onlangs gespeeld', 'Onlangs toegevoegd', 'Playlists'],
-    ontdek: 'Ontdekken', ontdekKop: 'Voor jou gekozen', ontdekLeeg: 'Nog geen aanbevelingen. Speel wat muziek en kom later terug.',
+    standaardCats: ['Topkeuzes voor Jou', 'Onlangs Gespeeld', 'Onlangs Toegevoegd', 'Playlists'],
+    ontdek: 'Ontdekken', ontdekKop: 'Voor Jou Gekozen', ontdekLeeg: 'Nog geen aanbevelingen. Speel wat muziek en kom later terug.',
     launch: {
-      eyebrow: 'AFSPELEN', title: 'Bezig met laden', success: 'Afspelen bevestigd',
-      player: 'Op {player}', hide: 'Voortgang verbergen', elapsed: '{seconds} s verstreken',
+      eyebrow: 'Afspelen', title: 'Bezig met Laden', success: 'Afspelen Bevestigd',
+      player: 'Op {player}', hide: 'Voortgang Verbergen', elapsed: '{seconds} s verstreken',
       steps: [
-        { title: 'Speler voorbereiden', detail: 'Ingestelde zone- en groepsacties uitvoeren indien nodig' },
-        { title: 'Volume controleren', detail: 'Alleen aanpassen als de ingestelde limiet wordt overschreden' },
-        { title: 'Nummer naar Music Assistant sturen', detail: 'Home Assistant verstuurt het geselecteerde nummer' },
-        { title: 'Afspelen bevestigen', detail: 'Wachten tot deze speler het nummer als afspelend meldt' },
+        { title: 'Speler Voorbereiden', detail: 'Ingestelde zone- en groepsacties uitvoeren indien nodig' },
+        { title: 'Volume Controleren', detail: 'Alleen aanpassen als de ingestelde limiet wordt overschreden' },
+        { title: 'Nummer naar Music Assistant Sturen', detail: 'Home Assistant verstuurt het geselecteerde nummer' },
+        { title: 'Afspelen Bevestigen', detail: 'Wachten tot deze speler het nummer als afspelend meldt' },
       ],
       status: ['De gekozen zone voorbereiden…', 'De ingestelde volumelimiet controleren…',
         'Music Assistant verwerkt de aanvraag…', 'Wachten op bevestiging van de speler…',
         'Afspelen bevestigd'],
     },
-    luister: 'Afspelen', opnieuw: 'Vernieuwen', spelerTonen: 'Speler tonen', spelerVerbergen: 'Speler verbergen', voorJou: 'Aanbevolen voor jou', zoektVoorJou: 'Nieuwe muziek zoeken…', omdat: 'Omdat je {x} luistert',
+    luister: 'Afspelen', opnieuw: 'Vernieuwen', spelerTonen: 'Speler Tonen', spelerVerbergen: 'Speler Verbergen', voorJou: 'Aanbevolen voor Jou', zoektVoorJou: 'Nieuwe Muziek Zoeken…', omdat: 'Omdat Je {x} Luistert',
     type1: { track: 'Nummer', album: 'Album', artist: 'Artiest', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Luisterboek' },
     rijNamen: {
-      'recently played': 'Onlangs gespeeld', 'your favourites': 'Jouw favorieten', 'recently added albums': 'Onlangs toegevoegde albums',
-      'recently added tracks': 'Onlangs toegevoegde nummers', 'recently added': 'Onlangs toegevoegd',
-      'random artists': 'Willekeurige artiesten', 'random albums': 'Willekeurige albums',
-      'random tracks': 'Willekeurige nummers', 'favorite tracks': 'Favoriete nummers',
-      'favorite albums': 'Favoriete albums', 'favorite artists': 'Favoriete artiesten',
-      'favorite playlists': 'Favoriete playlists', 'favorite radio stations': 'Favoriete radiozenders',
-      'in progress': 'Verder luisteren', 'continue listening': 'Verder luisteren',
-      'made for you': 'Voor jou gemaakt', 'recommended for you': 'Aanbevolen voor jou',
-      'new releases': 'Nieuwe releases', 'top picks': 'Topkeuzes',
-      'recent artists': 'Recente artiesten', 'recent tracks': 'Recente nummers',
-      'recent albums': 'Recente albums', 'recent playlists': 'Recente playlists',
-      'forgotten tracks': 'Vergeten nummers', 'forgotten albums': 'Vergeten albums',
-      'forgotten artists': 'Vergeten artiesten', 'most played tracks': 'Meest gespeelde nummers',
-      'most played albums': 'Meest gespeelde albums', 'most played artists': 'Meest gespeelde artiesten',
-      'never / rarely played': 'Nooit of zelden gespeeld', 'random playlists': 'Willekeurige playlists',
+      'recently played': 'Onlangs Gespeeld', 'your favourites': 'Jouw Favorieten', 'recently added albums': 'Onlangs Toegevoegde Albums',
+      'recently added tracks': 'Onlangs Toegevoegde Nummers', 'recently added': 'Onlangs Toegevoegd',
+      'random artists': 'Willekeurige Artiesten', 'random albums': 'Willekeurige Albums',
+      'random tracks': 'Willekeurige Nummers', 'favorite tracks': 'Favoriete Nummers',
+      'favorite albums': 'Favoriete Albums', 'favorite artists': 'Favoriete Artiesten',
+      'favorite playlists': 'Favoriete Playlists', 'favorite radio stations': 'Favoriete Radiozenders',
+      'in progress': 'Verder Luisteren', 'continue listening': 'Verder Luisteren',
+      'made for you': 'Voor Jou Gemaakt', 'recommended for you': 'Aanbevolen voor Jou',
+      'new releases': 'Nieuwe Releases', 'top picks': 'Topkeuzes',
+      'recent artists': 'Recente Artiesten', 'recent tracks': 'Recente Nummers',
+      'recent albums': 'Recente Albums', 'recent playlists': 'Recente Playlists',
+      'forgotten tracks': 'Vergeten Nummers', 'forgotten albums': 'Vergeten Albums',
+      'forgotten artists': 'Vergeten Artiesten', 'most played tracks': 'Meest Gespeelde Nummers',
+      'most played albums': 'Meest Gespeelde Albums', 'most played artists': 'Meest Gespeelde Artiesten',
+      'never / rarely played': 'Nooit of Zelden Gespeeld', 'random playlists': 'Willekeurige Playlists',
     },
     np: {
-      seek: 'Zoeken in nummer', playing: 'Speelt', paused: 'Gepauzeerd', stopped: 'Gestopt',
+      moveQueue: 'Wachtrij Verplaatsen', moveQueueTo: 'Wachtrij Verplaatsen naar…', cancel: 'Annuleren', movingQueue: 'Wachtrij Verplaatsen…',
+      seek: 'Zoeken in Nummer', playing: 'Speelt', paused: 'Gepauzeerd', stopped: 'Gestopt',
+      choosePlayer: 'Speaker Kiezen', chooseSpeakers: 'Speakers Kiezen', followPlayback: 'Afspelen Volgen', close: 'Sluiten', unavailable: 'Niet Beschikbaar',
+      playerMode: 'Speakermodus', single: 'Enkel', grouped: 'Gegroepeerd', done: 'Klaar',
+      groupUnavailable: 'Een gekozen speaker is niet beschikbaar',
+      groupUnsupported: 'Deze speakers ondersteunen geen groepering', applyingGroup: 'Toepassen…',
+      groupTimeout: 'Music Assistant heeft de speakerwijziging niet bevestigd. Controleer of de speakers groepering ondersteunen en probeer opnieuw.',
       coverOf: 'Hoes van', previous: 'Vorige', play: 'Afspelen', pause: 'Pauze', next: 'Volgende',
-      favAdd: 'Toevoegen aan favorieten', favRemove: 'Verwijderen uit favorieten',
+      favAdd: 'Toevoegen aan Favorieten', favRemove: 'Verwijderen uit Favorieten',
       queue: 'Wachtrij', lyrics: 'Songtekst', volDown: 'Zachter', volUp: 'Harder',
-      queueLoading: 'Wachtrij ophalen…', queueEmpty: 'Wachtrij leeg of niet beschikbaar',
-      track: 'Nummer', nowLabel: 'Speelt nu', nextLabel: 'Hierna', remove: 'Uit wachtrij verwijderen',
+      queueLoading: 'Wachtrij Ophalen…', queueEmpty: 'Wachtrij Leeg of Niet Beschikbaar',
+      track: 'Nummer', nowLabel: 'Speelt Nu', nextLabel: 'Hierna', remove: 'Uit Wachtrij Verwijderen',
     },
     npEd: {
-      display: 'Weergave', textWith: 'Tekstgrootte met knoppen', textWithout: 'Tekstgrootte zonder knoppen', advanced: 'Geavanceerd',
+      display: 'Weergave', textWith: 'Tekstgrootte met Knoppen', textWithout: 'Tekstgrootte Zonder Knoppen', advanced: 'Geavanceerd',
       config_entry_id: 'Music Assistant', height: 'Hoogte (px, 0 = Auto: scherm onder de kaart vullen)',
       show_buttons: 'Knoppen tonen (uit verbergt alles)', show_player: 'De huidige speler tonen',
       show_favorite: 'Favorietenknop tonen', show_queue: 'Wachtrijknop tonen', show_lyrics: 'Songtekstknop tonen',
@@ -309,7 +391,7 @@ export const TAAL = {
       retry_next: 'Doorspoelen opnieuw sturen als er niets gebeurt (Chromecast)',
       autofill_similar: '10 vergelijkbare nummers toevoegen als het laatste nummer van de wachtrij speelt',
       full_modal: 'Volledige melding bij afspelen (gedetailleerde stappen)',
-      automatisch: 'Die van Home Assistant', openen: 'Nummers tonen', afspelen: 'Meteen afspelen',
+      automatisch: 'Die van Home Assistant', openen: 'Nummers Tonen', afspelen: 'Meteen Afspelen',
       entityHint: 'Opgeslagen onder de Music Assistant-naam, zodat de zone een opnieuw aangemaakte speler volgt. De volgorde van de zones (Omhoog / Omlaag) bepaalt de voorrang als er meerdere spelen.',
       nietMa: 'Geen Music Assistant-speler: de kaart kan er niet op afspelen.', dubbelMa: 'Meerdere beschikbare Music Assistant-spelers heten {name}: de kaart gebruikt de eerste. Hernoem er een in Music Assistant om ze te onderscheiden.', groep: 'groep',
       naam: 'Naam', entity: 'Speler', volume: 'Volume gaat naar (optioneel)', icon: 'Icoon',
@@ -325,82 +407,88 @@ export const TAAL = {
       uriHint: 'Een Music Assistant media-id, bijvoorbeeld library://playlist/65. '
         + 'Ontwikkelhulpmiddelen > Acties > "Music Assistant: Search" geeft het id '
         + 'van alles wat je zoekt - zie de README.',
-      play: 'Meteen afspelen', radio: 'Radiomodus',
+      play: 'Meteen Afspelen', radio: 'Radiomodus',
       pad: 'Pad naar weergave', tegels: 'Tegels',
-      zoneToe: 'Speaker toevoegen', sourceToe: 'Bron toevoegen', catToe: 'Categorie toevoegen',
-      tegelToe: 'Tegel toevoegen', linkToe: 'Knop toevoegen',
+      zoneToe: 'Speaker Toevoegen', sourceToe: 'Bron Toevoegen', catToe: 'Categorie Toevoegen',
+      tegelToe: 'Tegel Toevoegen', linkToe: 'Knop Toevoegen',
         omhoog: 'Omhoog', omlaag: 'Omlaag',
       weg: 'Verwijderen', naamloos: 'Naamloos',
       weergave: 'Weergave', spelenKop: 'Afspelen', zoekKop: 'Zoeken',
-      vullen: 'Tegels komen uit', bronHand: 'Een lijst die ik zelf maak',
-      bronAuto: 'Music Assistant vult hem',
+      vullen: 'Tegels komen uit', bronHand: 'Een Lijst Die Ik Zelf Maak',
+      bronAuto: 'Music Assistant Vult Hem',
       media_type: 'Wat voor soort', recommendations: 'Aanbevelingen',
       order_by: 'Volgorde', favorite: 'Alleen favorieten',
       aantal: 'Hoeveel tegels', autoTegels: 'gevuld door Music Assistant',
-      ordStandaard: 'Volgorde van de bibliotheek', ordRecent: 'Onlangs gespeeld',
-      ordNieuw: 'Onlangs toegevoegd', ordRandom: 'Willekeurig',
+      ordStandaard: 'Volgorde van de Bibliotheek', ordRecent: 'Onlangs Gespeeld',
+      ordNieuw: 'Onlangs Toegevoegd', ordRandom: 'Willekeurig',
     },
   },
   fr: {
     soort: { track: 'Titres', album: 'Albums', artist: 'Artistes', playlist: 'Playlists', radio: 'Radios' },
     zoeken: 'Rechercher un artiste, un album ou un titre',
-    toetsen: 'CLAVIER', verberg: 'MASQUER', zoek: 'RECHERCHER',
-    verplaats: { eyebrow: 'Changer de lecteur', title: 'Basculer la lecture ici ?', text: 'Arrêter la lecture sur {from} et la reprendre sur {to}.', yes: 'Basculer la lecture', no: 'Changer seulement' },
-    wissen: 'Effacer', spatie: 'espace',
-    bezigZoeken: 'Recherche en cours...', geenResultaat: 'Aucun résultat.',
+    toetsen: 'Clavier', verberg: 'Masquer', zoek: 'Rechercher',
+    verplaats: { eyebrow: 'Changer de Lecteur', title: 'Basculer la Lecture Ici ?', text: 'Arrêter la lecture sur {from} et la reprendre sur {to}.', yes: 'Basculer la Lecture', no: 'Changer Seulement' },
+    wissen: 'Effacer', spatie: 'Espace',
+    bezigZoeken: 'Recherche en Cours...', geenResultaat: 'Aucun résultat.',
     geenCats: 'Aucune catégorie configurée.',
-    terug: 'Retour', resultaten: 'Résultats', speelAlles: 'Tout lire',
+    terug: 'Retour', resultaten: 'Résultats', speelAlles: 'Tout Lire',
     bezigOphalen: 'Chargement...', geenNummers: 'Aucun titre trouvé.',
     nummer: 'titre', nummers: 'titres', uur: 'h', minuut: 'min',
-    stil: 'Aucune lecture', geenSpeler: 'Lecteur introuvable',
-    speeltOp: 'en lecture sur', shuffleTitel: 'Lecture aléatoire', herhaalTitel: 'Répéter',
+    stil: 'Aucune Lecture', geenSpeler: 'Lecteur Introuvable',
+    speeltOp: 'En Lecture sur', shuffleTitel: 'Lecture Aléatoire', herhaalTitel: 'Répéter',
     speler: 'Lecteur',
-    standaardCats: ['Meilleures sélections pour vous', 'Récemment écoutés', 'Récemment ajoutés', 'Playlists'],
-    ontdek: 'Découvertes', ontdekKop: 'Sélectionné pour vous', ontdekLeeg: 'Pas encore de recommandations. Écoutez de la musique et revenez plus tard.',
+    standaardCats: ['Meilleures Sélections pour Vous', 'Récemment Écoutés', 'Récemment Ajoutés', 'Playlists'],
+    ontdek: 'Découvertes', ontdekKop: 'Sélectionné pour Vous', ontdekLeeg: 'Pas encore de recommandations. Écoutez de la musique et revenez plus tard.',
     launch: {
-      eyebrow: 'LECTURE', title: 'Chargement en cours', success: 'Lecture confirmée',
-      player: 'Sur {player}', hide: 'Masquer la progression', elapsed: '{seconds} s écoulées',
+      eyebrow: 'Lecture', title: 'Chargement en Cours', success: 'Lecture Confirmée',
+      player: 'Sur {player}', hide: 'Masquer la Progression', elapsed: '{seconds} s écoulées',
       steps: [
-        { title: 'Préparation du lecteur', detail: 'Application des réglages de zone et de groupe, si nécessaire' },
-        { title: 'Vérification du volume', detail: 'Ajustement uniquement si la limite configurée est dépassée' },
-        { title: 'Envoi du titre à Music Assistant', detail: 'Home Assistant transmet le titre sélectionné' },
-        { title: 'Confirmation de lecture', detail: 'Attente de l’état « en lecture » pour ce titre sur ce lecteur' },
+        { title: 'Préparation du Lecteur', detail: 'Application des réglages de zone et de groupe, si nécessaire' },
+        { title: 'Vérification du Volume', detail: 'Ajustement uniquement si la limite configurée est dépassée' },
+        { title: 'Envoi du Titre à Music Assistant', detail: 'Home Assistant transmet le titre sélectionné' },
+        { title: 'Confirmation de Lecture', detail: 'Attente de l’état « en lecture » pour ce titre sur ce lecteur' },
       ],
       status: ['Préparation de la zone sélectionnée…', 'Vérification de la limite de volume…',
         'Music Assistant traite la demande…', 'Attente de la confirmation du lecteur…',
         'Lecture confirmée'],
     },
-    luister: 'Écouter', opnieuw: 'Actualiser', spelerTonen: 'Afficher le lecteur', spelerVerbergen: 'Masquer le lecteur', voorJou: 'Recommandé pour vous', zoektVoorJou: 'Recherche de nouveautés pour vous…', omdat: 'Parce que vous écoutez {x}',
-    type1: { track: 'Titre', album: 'Album', artist: 'Artiste', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Livre audio' },
+    luister: 'Écouter', opnieuw: 'Actualiser', spelerTonen: 'Afficher le Lecteur', spelerVerbergen: 'Masquer le Lecteur', voorJou: 'Recommandé pour Vous', zoektVoorJou: 'Recherche de Nouveautés pour Vous…', omdat: 'Parce que Vous Écoutez {x}',
+    type1: { track: 'Titre', album: 'Album', artist: 'Artiste', playlist: 'Playlist', radio: 'Radio', podcast: 'Podcast', audiobook: 'Livre Audio' },
     rijNamen: {
-      'recently played': 'Écoutés récemment', 'your favourites': 'Vos favoris', 'recently added albums': 'Albums ajoutés récemment',
-      'recently added tracks': 'Titres ajoutés récemment', 'recently added': 'Ajoutés récemment',
-      'random artists': 'Artistes au hasard', 'random albums': 'Albums au hasard',
-      'random tracks': 'Titres au hasard', 'favorite tracks': 'Titres favoris',
-      'favorite albums': 'Albums favoris', 'favorite artists': 'Artistes favoris',
-      'favorite playlists': 'Playlists favorites', 'favorite radio stations': 'Radios favorites',
-      'in progress': 'Reprendre l’écoute', 'continue listening': 'Reprendre l’écoute',
-      'made for you': 'Conçu pour vous', 'recommended for you': 'Recommandé pour vous',
-      'new releases': 'Nouveautés', 'top picks': 'Meilleures sélections',
-      'recent artists': 'Artistes récents', 'recent tracks': 'Titres récents',
-      'recent albums': 'Albums récents', 'recent playlists': 'Playlists récentes',
-      'forgotten tracks': 'Titres oubliés', 'forgotten albums': 'Albums oubliés',
-      'forgotten artists': 'Artistes oubliés', 'most played tracks': 'Titres les plus écoutés',
-      'most played albums': 'Albums les plus écoutés', 'most played artists': 'Artistes les plus écoutés',
-      'never / rarely played': 'Jamais ou rarement écoutés', 'random playlists': 'Playlists au hasard',
+      'recently played': 'Écoutés Récemment', 'your favourites': 'Vos Favoris', 'recently added albums': 'Albums Ajoutés Récemment',
+      'recently added tracks': 'Titres Ajoutés Récemment', 'recently added': 'Ajoutés Récemment',
+      'random artists': 'Artistes au Hasard', 'random albums': 'Albums au Hasard',
+      'random tracks': 'Titres au Hasard', 'favorite tracks': 'Titres Favoris',
+      'favorite albums': 'Albums Favoris', 'favorite artists': 'Artistes Favoris',
+      'favorite playlists': 'Playlists Favorites', 'favorite radio stations': 'Radios Favorites',
+      'in progress': 'Reprendre L’écoute', 'continue listening': 'Reprendre L’écoute',
+      'made for you': 'Conçu pour Vous', 'recommended for you': 'Recommandé pour Vous',
+      'new releases': 'Nouveautés', 'top picks': 'Meilleures Sélections',
+      'recent artists': 'Artistes Récents', 'recent tracks': 'Titres Récents',
+      'recent albums': 'Albums Récents', 'recent playlists': 'Playlists Récentes',
+      'forgotten tracks': 'Titres Oubliés', 'forgotten albums': 'Albums Oubliés',
+      'forgotten artists': 'Artistes Oubliés', 'most played tracks': 'Titres les Plus Écoutés',
+      'most played albums': 'Albums les Plus Écoutés', 'most played artists': 'Artistes les Plus Écoutés',
+      'never / rarely played': 'Jamais ou Rarement Écoutés', 'random playlists': 'Playlists au Hasard',
     },
     np: {
-      seek: 'Rechercher dans le titre', playing: 'Lecture en cours', paused: 'En pause',
-      stopped: 'À l’arrêt', coverOf: 'Pochette de', previous: 'Précédent', play: 'Lecture',
+      moveQueue: 'Déplacer la File', moveQueueTo: 'Déplacer la File vers…', cancel: 'Annuler', movingQueue: 'Déplacement de la File…',
+      seek: 'Rechercher dans le Titre', playing: 'Lecture en Cours', paused: 'En Pause',
+      stopped: 'À L’arrêt', coverOf: 'Pochette de', previous: 'Précédent', play: 'Lecture',
+      choosePlayer: 'Choisir un Lecteur', chooseSpeakers: 'Choisir des Lecteurs', followPlayback: 'Suivre la Lecture', close: 'Fermer', unavailable: 'Indisponible',
+      playerMode: 'Mode des Lecteurs', single: 'Individuel', grouped: 'Groupés', done: 'Terminé',
+      groupUnavailable: 'Un lecteur sélectionné est indisponible',
+      groupUnsupported: 'Ces lecteurs ne prennent pas en charge le groupement', applyingGroup: 'Application…',
+      groupTimeout: 'Music Assistant n’a pas confirmé le changement de lecteurs. Vérifiez que les lecteurs peuvent être groupés et réessayez.',
       pause: 'Pause', next: 'Suivant',
-      favAdd: 'Ajouter aux favoris', favRemove: 'Retirer des favoris',
-      queue: 'File d’attente', lyrics: 'Paroles', volDown: 'Baisser le volume',
-      volUp: 'Augmenter le volume', queueLoading: 'Chargement de la file…',
-      queueEmpty: 'File vide ou indisponible', track: 'Titre',
-      nowLabel: 'En cours', nextLabel: 'À suivre', remove: 'Retirer de la file',
+      favAdd: 'Ajouter aux Favoris', favRemove: 'Retirer des Favoris',
+      queue: 'File D’attente', lyrics: 'Paroles', volDown: 'Baisser le Volume',
+      volUp: 'Augmenter le Volume', queueLoading: 'Chargement de la File…',
+      queueEmpty: 'File Vide ou Indisponible', track: 'Titre',
+      nowLabel: 'En Cours', nextLabel: 'À Suivre', remove: 'Retirer de la File',
     },
     npEd: {
-      display: 'Affichage', textWith: 'Taille du texte avec boutons', textWithout: 'Taille du texte sans boutons', advanced: 'Avancé',
+      display: 'Affichage', textWith: 'Taille du Texte avec Boutons', textWithout: 'Taille du Texte Sans Boutons', advanced: 'Avancé',
       config_entry_id: 'Music Assistant', height: 'Hauteur (px, 0 = Auto : remplir l’écran sous la carte)',
       show_buttons: 'Afficher les boutons (désactivé : tous masqués)', show_player: 'Afficher le lecteur en cours',
       show_favorite: 'Afficher le bouton J’aime', show_queue: 'Afficher le bouton de la file', show_lyrics: 'Afficher le bouton des paroles',
@@ -415,8 +503,8 @@ export const TAAL = {
       autofill_similar: 'Ajouter 10 titres similaires quand le dernier joue', volume_step: 'Pas des boutons de volume (%)',
     },
     ed: {
-      algemeen: 'Général', zones: 'Lecteurs', sources: 'Sources musicales', cats: 'Catégories',
-      links: 'Boutons de navigation',
+      algemeen: 'Général', zones: 'Lecteurs', sources: 'Sources Musicales', cats: 'Catégories',
+      links: 'Boutons de Navigation',
       config_entry_id: 'Music Assistant', height: 'Hauteur de la carte (pixels)',
       fill: 'Remplir l’écran sous la carte (ignore la hauteur indiquée)',
       fill_margin: 'Marge inférieure au remplissage (px)',
@@ -435,7 +523,7 @@ export const TAAL = {
       retry_next: 'Renvoyer la commande Suivant si rien ne se passe (Chromecast)',
       autofill_similar: 'Ajouter 10 titres similaires quand le dernier titre de la file joue',
       full_modal: 'Modale complète à la lecture (étapes détaillées)',
-      automatisch: 'Suivre Home Assistant', openen: 'Afficher ses titres', afspelen: 'Lire',
+      automatisch: 'Suivre Home Assistant', openen: 'Afficher Ses Titres', afspelen: 'Lire',
       entityHint: 'Enregistré par nom Music Assistant : la zone suit un lecteur recréé par Music Assistant. L’ordre des zones (Monter / Descendre) fixe la priorité si plusieurs jouent.',
       nietMa: 'Ce n’est pas un lecteur Music Assistant : la carte ne peut pas y jouer.', dubbelMa: 'Plusieurs lecteurs Music Assistant disponibles s’appellent {name} : la carte utilise le premier. Renommez-en un dans Music Assistant pour les distinguer.', groep: 'groupe',
       naam: 'Nom', entity: 'Lecteur', volume: 'Lecteur de volume (facultatif)', icon: 'Icône',
@@ -449,20 +537,20 @@ export const TAAL = {
       geen: 'Aucun',
       uri: 'Identifiant média', image: 'URL de la pochette (facultatif)',
       uriHint: 'Identifiant Music Assistant, par exemple library://playlist/65. Outils de développement > Actions > Music Assistant : Rechercher renvoie cet identifiant.',
-      play: 'Lire immédiatement', radio: 'Mode radio',
+      play: 'Lire Immédiatement', radio: 'Mode Radio',
       pad: 'Chemin du tableau de bord', tegels: 'Tuiles',
-      zoneToe: 'Ajouter un lecteur', sourceToe: 'Ajouter une source',
-      catToe: 'Ajouter une catégorie', tegelToe: 'Ajouter une tuile', linkToe: 'Ajouter un bouton',
+      zoneToe: 'Ajouter un Lecteur', sourceToe: 'Ajouter une Source',
+      catToe: 'Ajouter une Catégorie', tegelToe: 'Ajouter une Tuile', linkToe: 'Ajouter un Bouton',
         omhoog: 'Monter', omlaag: 'Descendre',
       weg: 'Supprimer', naamloos: 'Sans nom',
       weergave: 'Affichage', spelenKop: 'Lecture', zoekKop: 'Recherche',
-      vullen: 'Origine des tuiles', bronHand: 'Liste personnalisée',
+      vullen: 'Origine des tuiles', bronHand: 'Liste Personnalisée',
       bronAuto: 'Fournie par Music Assistant',
       media_type: 'Type de média', recommendations: 'Recommandations',
       order_by: 'Tri', favorite: 'Favoris uniquement',
       aantal: 'Nombre de tuiles', autoTegels: 'fournies par Music Assistant',
-      ordStandaard: 'Ordre de la bibliothèque', ordRecent: 'Récemment écoutés',
-      ordNieuw: 'Récemment ajoutés', ordRandom: 'Aléatoire',
+      ordStandaard: 'Ordre de la Bibliothèque', ordRecent: 'Récemment Écoutés',
+      ordNieuw: 'Récemment Ajoutés', ordRandom: 'Aléatoire',
     },
   },
 };
